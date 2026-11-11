@@ -54,8 +54,7 @@ class SnakeGame:
         self.direction = "right"
         self.food: Optional[Tuple[int, int]] = None
         self.score = 0
-        self.game_over = False
-        self.won = False
+        self.game_over = 0
 
         middle_row = height // 2 + 1
         head_column = width // 2 + 1
@@ -72,7 +71,9 @@ class SnakeGame:
     @property
     def is_over(self) -> bool:
         """Return whether the game has ended in a collision or a win."""
-        return self.game_over or self.won
+        if self.game_over != 0:
+            return True
+        return False
 
     def step(self, action: str) -> None:
         """Advance the game by one cell in response to an action.
@@ -96,12 +97,12 @@ class SnakeGame:
         eating = next_head == self.food
 
         if self.board[next_head[0]][next_head[1]] == wall:
-            self.game_over = True
+            self.game_over = -1
             return
 
         occupied_segments = self.snake if eating else self.snake[:-1]
         if next_head in occupied_segments:
-            self.game_over = True
+            self.game_over = -1
             return
 
         self.direction = direction
@@ -145,7 +146,7 @@ class SnakeGame:
             if self.board[row][column] == empty
         ]
         if not empty_cells:
-            self.won = True
+            self.game_over = 1
             self.food = None
             return
         self.food = self._random.choice(empty_cells)
@@ -168,9 +169,9 @@ def main() -> None:
         print(game.render())
         print("Score:", game.score)
 
-    if game.game_over:
+    if game.game_over == -1:
         print("Game over! Final score:", game.score)
-    elif game.won:
+    elif game.game_over == 1:
         print("You filled the board! Final score:", game.score)
 
 

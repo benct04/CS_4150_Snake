@@ -104,7 +104,7 @@ def train_snake(width: int, height: int):
                     game.step(["w","d","s","a"][action])
             # print(action)
 
-            # print(game.render())
+            print(game.render())
             epsilon -= epsilon_interval / epsilon_greedy_frames
             epsilon = max(epsilon, epsilon_min)
 

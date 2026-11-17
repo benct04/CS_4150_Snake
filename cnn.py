@@ -1,6 +1,6 @@
 import numpy as np
 import keras
-import snake
+from snakegui import SnakeGame 
 import tensorflow as tf
 
 # Configuration parameters for the whole setup
@@ -11,7 +11,7 @@ epsilon_max = 1.0  # Maximum epsilon greedy parameter
 epsilon_interval = (
     epsilon_max - epsilon_min
 )  # Rate at which to reduce chance of random action being taken
-batch_size = 32  # Size of batch taken from replay buffer
+batch_size = 16  # Size of batch taken from replay buffer
 max_steps_per_episode = 10000
 max_episodes = 1000  # Limit training episodes, will run until solved if smaller than 1
 num_actions = 4
@@ -20,24 +20,27 @@ num_actions = 4
 def make_snake_model():
     return keras.Sequential(
             [
-                keras.layers.Dense(6),
+                keras.layers.Dense(10),
                 keras.layers.Dense(512, activation="relu"),
                 keras.layers.Dense(512, activation="relu"),
                 keras.layers.Dense(num_actions, activation="linear")
                 ]
             )
 
-def get_model_inputs(state: snake.SnakeGame):
+def get_model_inputs(state: SnakeGame):
     result = []
-    for direction in {(1,0), (0,1), (0, -1), (-1,0)}:
+    directions = [(1,0), (0,1), (-1,0), (0, -1)]
+    for direction in directions:
         pos = state.snake[0]
         found = False
         distance = 0
         while not found:
             pos = (pos[0] + direction[0], pos[1] + direction[1])
             distance += 1
-            if (state.board[pos[0]][pos[1]] == 0 or state.board[pos[0]][pos[1]] == 3):
+            currentvalue = state.board[pos[0]][pos[1]]
+            if (currentvalue == 0 or currentvalue == 3):
                 result.append(distance)
+                result.append(currentvalue / 3)
                 found = True
     food_distance = (state.food[0] - state.snake[0][0], state.food[1] - state.snake[0][1])
     result.append(food_distance[0])
@@ -75,14 +78,18 @@ def train_snake(width: int, height: int):
     loss_function = keras.losses.Huber()
 
     while True:
-        game = snake.SnakeGame(width=width, height=height)
+        game = SnakeGame(width=width, height=height)
         state_history.append(get_model_inputs(game))
         episode_reward = 0
+        episode_frame_count = 0
         for timestep in range(1, max_steps_per_episode):
             frame_count += 1
+            episode_frame_count += 1
 
             action = -1
             state = get_model_inputs(game)
+            # print(state)
+            # print(game.render())
             if frame_count < epsilon_random_frames or epsilon > np.random.rand(1)[0]:
                 action = np.random.choice(num_actions)
                 try:
@@ -102,18 +109,17 @@ def train_snake(width: int, height: int):
                 except ValueError:
                     action = keras.ops.argsort(action_probs[0])[1].numpy()
                     game.step(["w","d","s","a"][action])
-            # print(action)
+            new_state = get_model_inputs(game)
 
-            print(game.render())
             epsilon -= epsilon_interval / epsilon_greedy_frames
             epsilon = max(epsilon, epsilon_min)
 
             done = game.game_over
-            reward = game.score
+            reward = game.score + (episode_frame_count / 1000) + done * 10
             episode_reward += reward
 
             action_history.append(action)
-            state_history.append(get_model_inputs(game))
+            state_history.append(new_state)
             done_history.append(done)
             rewards_history.append(reward)
             if frame_count % update_after_actions == 0 and len(done_history) > batch_size:
@@ -148,6 +154,7 @@ def train_snake(width: int, height: int):
 
             if done != 0:
                 print(game.score)
+                print(episode_frame_count)
                 print(epsilon)
                 break
 
@@ -159,7 +166,7 @@ def train_snake(width: int, height: int):
 
         episode_count += 1
 
-        if running_reward > 40:
+        if running_reward > 4000:
             print(f"Solved at episode {episode_count}!")
             break
 

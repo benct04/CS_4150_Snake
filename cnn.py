@@ -1,7 +1,8 @@
 import numpy as np
 import keras
-from snakegui import SnakeGame 
+from snake import SnakeGame 
 import tensorflow as tf
+import matplotlib.pyplot as plot
 
 # Configuration parameters for the whole setup
 seed = 4
@@ -11,7 +12,7 @@ epsilon_max = 1.0  # Maximum epsilon greedy parameter
 epsilon_interval = (
     epsilon_max - epsilon_min
 )  # Rate at which to reduce chance of random action being taken
-batch_size = 16  # Size of batch taken from replay buffer
+batch_size = 32  # Size of batch taken from replay buffer
 max_steps_per_episode = 10000
 max_episodes = 1000  # Limit training episodes, will run until solved if smaller than 1
 num_actions = 4
@@ -20,9 +21,9 @@ num_actions = 4
 def make_snake_model():
     return keras.Sequential(
             [
-                keras.layers.Dense(10),
-                keras.layers.Dense(512, activation="relu"),
-                keras.layers.Dense(512, activation="relu"),
+                keras.Input(shape=(10,), batch_size=1),
+                keras.layers.Dense(64, activation="relu"),
+                keras.layers.Dense(64, activation="relu"),
                 keras.layers.Dense(num_actions, activation="linear")
                 ]
             )
@@ -52,7 +53,8 @@ def get_model_inputs(state: SnakeGame):
 
 def train_snake(width: int, height: int):
     model = make_snake_model()
-    optimizer = keras.optimizers.Adam(learning_rate=0.00025, clipnorm=1.0)
+    model_target = make_snake_model()
+    optimizer = keras.optimizers.Adam(learning_rate=0.001, clipnorm=1.0)
     action_history = []
     state_history = []
     state_next_history = []
@@ -64,7 +66,7 @@ def train_snake(width: int, height: int):
     frame_count = 0
     epsilon = 1.0
     # Number of frames to take random action and observe output
-    epsilon_random_frames = 50000
+    epsilon_random_frames = 2000
     # Number of frames for exploration
     epsilon_greedy_frames = 10000.0
     # Maximum replay length
@@ -76,10 +78,11 @@ def train_snake(width: int, height: int):
     update_target_network = 10000
     # Using huber loss for stability
     loss_function = keras.losses.Huber()
+    frame_count_history = []
+    rolling_average_frames_history = []
 
     while True:
         game = SnakeGame(width=width, height=height)
-        state_history.append(get_model_inputs(game))
         episode_reward = 0
         episode_frame_count = 0
         for timestep in range(1, max_steps_per_episode):
@@ -91,49 +94,58 @@ def train_snake(width: int, height: int):
             # print(state)
             # print(game.render())
             if frame_count < epsilon_random_frames or epsilon > np.random.rand(1)[0]:
+                # print("random action")
                 action = np.random.choice(num_actions)
                 try:
-                    game.step(["w", "d", "s", "a"][action])
+                    game.step(["s", "d", "w", "a"][action])
                 except ValueError:
                     if action == 3:
                         action = 0
                     else: 
                         action += 1
-                    game.step(["w","d","s","a"][action])
+                    game.step(["s","d","w","a"][action])
             else:
+                # print("intentional action")
                 state_tensor = keras.ops.convert_to_tensor(state)
+                state_tensor = keras.ops.expand_dims(state_tensor, 0)
                 action_probs = model(state_tensor, training=False)
                 action = keras.ops.argmax(action_probs[0]).numpy()
                 try:
-                    game.step(["w", "d", "s", "a"][action])
+                    game.step(["s", "d", "w", "a"][action])
                 except ValueError:
+                    # print("initial move from model failed")
                     action = keras.ops.argsort(action_probs[0])[1].numpy()
-                    game.step(["w","d","s","a"][action])
+                    game.step(["s","d","w","a"][action])
             new_state = get_model_inputs(game)
 
             epsilon -= epsilon_interval / epsilon_greedy_frames
             epsilon = max(epsilon, epsilon_min)
 
             done = game.game_over
-            reward = game.score + (episode_frame_count / 1000) + done * 10
+            reward = game.score + (height - abs(new_state[8])) / height + (width - abs(new_state[9])) / width
             episode_reward += reward
 
             action_history.append(action)
-            state_history.append(new_state)
+            state_history.append(state)
+            state_next_history.append(new_state)
             done_history.append(done)
             rewards_history.append(reward)
             if frame_count % update_after_actions == 0 and len(done_history) > batch_size:
                 indices = np.random.choice(range(len(done_history)), size=batch_size)
 
                 state_sample = np.array([state_history[i] for i in indices])
-                state_next_sample = np.array([state_history[i + 1] for i in indices])
+                state_next_sample = np.array([state_next_history[i] for i in indices])
                 rewards_sample = [rewards_history[i] for i in indices]
                 action_sample = [action_history[i] for i in indices]
                 done_sample = keras.ops.convert_to_tensor(
                         [float(done_history[i]) for i in indices]
                         )
 
-                updated_q_values = rewards_sample * (1 + done_sample) + done_sample
+                future_rewards = model_target.predict(state_next_sample)
+
+                updated_q_values = rewards_sample + gamma * keras.ops.amax(future_rewards, axis=1)
+                updated_q_values = updated_q_values *(1 + done_sample) + done_sample
+                # print(updated_q_values)
 
                 masks = keras.ops.one_hot(action_sample, num_actions)
 
@@ -145,6 +157,10 @@ def train_snake(width: int, height: int):
                 grads = tape.gradient(loss, model.trainable_variables)
                 optimizer.apply_gradients(zip(grads, model.trainable_variables))
 
+            if frame_count % update_target_network == 0:
+                model_target.set_weights(model.get_weights())
+                template = "running reward: {:.2f} at episode {}, frame count {}"
+                print(template.format(running_reward, episode_count, frame_count))
 
             if len(rewards_history) > max_memory_length:
                 del rewards_history[:1]
@@ -156,9 +172,13 @@ def train_snake(width: int, height: int):
                 print(game.score)
                 print(episode_frame_count)
                 print(epsilon)
+                print(done)
                 break
 
         episode_reward_history.append(episode_reward)
+        frame_count_history.append(game.score)
+        if len(frame_count_history) > 15:
+            rolling_average_frames_history.append(sum(frame_count_history[-15:]) / 15)
         # print(episode_reward)
         if len(episode_reward_history) > 100:
             del episode_reward_history[:1]
@@ -173,6 +193,8 @@ def train_snake(width: int, height: int):
         if (max_episodes > 0 and episode_count >= max_episodes):
             print(f"Stopped at episode {episode_count}!")
             break
+    plot.plot(range(len(rolling_average_frames_history)), rolling_average_frames_history)
+    plot.show()
 
 
 if __name__ == "__main__":

@@ -89,7 +89,9 @@ class SnakeGame:
         if direction is None:
             raise ValueError("action must be up, down, left, right, or WASD")
         if direction == opposite_directions[self.direction]:
-            raise ValueError("the snake cannot reverse direction")
+            # raise ValueError("the snake cannot reverse direction")
+            self.game_over = -1
+            return
 
         row_delta, column_delta = directions[direction]
         head_row, head_column = self.snake[0]

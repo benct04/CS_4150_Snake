@@ -8,7 +8,7 @@ import os
 # Configuration parameters for the whole setup
 seed = 4
 gamma = 0.99  # Discount factor for past rewards
-epsilon_min = 0.001  # Minimum epsilon greedy parameter
+epsilon_min = 0.1  # Minimum epsilon greedy parameter
 epsilon_max = 1.0  # Maximum epsilon greedy parameter
 epsilon_interval = (
     epsilon_max - epsilon_min
@@ -23,6 +23,7 @@ def make_snake_model():
     return keras.Sequential(
             [
                 keras.Input(shape=(5,4)),
+                keras.layers.Dense(64, activation="relu"),
                 keras.layers.Dense(64, activation="relu"),
                 keras.layers.Dense(64, activation="relu"),
                 keras.layers.Flatten(),
@@ -52,7 +53,7 @@ def get_model_inputs(state: SnakeGame):
                     result.append([distance, 0, 1, 0])
                     found = True
     food_distance = (state.food[0] - state.snake[0][0], state.food[1] - state.snake[0][1])
-    result.append([food_distance[0], food_distance[1], 0, 0])
+    result.append([food_distance[0], food_distance[1], -food_distance[0], -food_distance[1]])
     return result
 
 
@@ -75,7 +76,7 @@ def train_snake(width: int, height: int):
     # Number of frames to take random action and observe output
     epsilon_random_frames = 2000
     # Number of frames for exploration
-    epsilon_greedy_frames = 20000.0
+    epsilon_greedy_frames = 5000.0
     # Maximum replay length
     # Note: The Deepmind paper suggests 1000000 however this causes memory issues
     max_memory_length = 100000
@@ -109,30 +110,22 @@ def train_snake(width: int, height: int):
             if frame_count < epsilon_random_frames or epsilon > np.random.rand(1)[0]:
                 # print("random action")
                 action = np.random.choice(num_actions)
-                try:
-                    game.step(["s", "d", "w", "a"][action])
-                except ValueError:
-                    if np.random.rand(1)[0] > 0.98:
-                        done = -1
+                while state[action][0] == 1:
+                    if np.random.rand(1)[0] < epsilon ** 2:
+                        break;
                     else:
                         if action == 3:
                             action = 0
                         else: 
                             action += 1
-                        game.step(["s","d","w","a"][action])
+                game.step(["s","d","w","a"][action])
             else:
                 # print("intentional action")
                 state_tensor = keras.ops.convert_to_tensor(state)
                 state_tensor = keras.ops.expand_dims(state_tensor, 0)
                 action_probs = model(state_tensor, training=False)
                 action = keras.ops.argmax(action_probs[0]).numpy()
-                try:
-                    game.step(["s", "d", "w", "a"][action])
-                except ValueError:
-                    # print("initial move from model failed")
-                    # action = keras.ops.argsort(action_probs[0])[1].numpy()
-                    # game.step(["s","d","w","a"][action])
-                    done = -1
+                game.step(["s", "d", "w", "a"][action])
             new_state = get_model_inputs(game)
 
             epsilon -= epsilon_interval / epsilon_greedy_frames
@@ -142,7 +135,7 @@ def train_snake(width: int, height: int):
                 frames_since_score = 0
             if (done == 0):
                 done = game.game_over
-            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2)) / 5
+            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2))
             episode_reward += reward
 
             action_history.append(action)
@@ -151,7 +144,7 @@ def train_snake(width: int, height: int):
             done_history.append(done)
             rewards_history.append(reward)
             
-            if (epsilon < 0.05):
+            if (epsilon < 0.15):
                 print(game.render())
                 print(new_state)
                 print(game.direction)

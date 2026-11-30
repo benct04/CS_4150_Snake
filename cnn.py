@@ -4,6 +4,7 @@ from snake import SnakeGame, directions
 import tensorflow as tf
 import matplotlib.pyplot as plot
 import os
+import time
 
 # Configuration parameters for the whole setup
 seed = 4
@@ -77,7 +78,7 @@ def train_snake(width: int, height: int):
     # Number of frames to take random action and observe output
     epsilon_random_frames = 2000
     # Number of frames for exploration
-    epsilon_greedy_frames = 1000.0
+    epsilon_greedy_frames = 10000.0
     # Maximum replay length
     # Note: The Deepmind paper suggests 1000000 however this causes memory issues
     max_memory_length = 100000
@@ -135,7 +136,7 @@ def train_snake(width: int, height: int):
                 frames_since_score = 0
             if (done == 0):
                 done = game.game_over
-            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2)) - frames_since_score / 500
+            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2)) - min(0.5, frames_since_score / 500)
             episode_reward += reward
 
             action_history.append(action)
@@ -144,10 +145,10 @@ def train_snake(width: int, height: int):
             done_history.append(done)
             rewards_history.append(reward)
             
-            if (epsilon < 0.11):
-                print(game.render())
-                print(new_state)
-                print(game.direction)
+            # if (epsilon < 0.11):
+            #     print(game.render())
+            #     print(new_state)
+            #     print(game.direction)
             if frame_count % update_after_actions == 0 and len(done_history) > batch_size:
                 indices = np.random.choice(range(len(done_history)), size=batch_size)
 

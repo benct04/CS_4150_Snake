@@ -8,7 +8,7 @@ import os
 # Configuration parameters for the whole setup
 seed = 4
 gamma = 0.99  # Discount factor for past rewards
-epsilon_min = 0.1  # Minimum epsilon greedy parameter
+epsilon_min = 0.01  # Minimum epsilon greedy parameter
 epsilon_max = 1.0  # Maximum epsilon greedy parameter
 epsilon_interval = (
     epsilon_max - epsilon_min
@@ -53,7 +53,8 @@ def get_model_inputs(state: SnakeGame):
                     result.append([distance, 0, 1, 0])
                     found = True
     food_distance = (state.food[0] - state.snake[0][0], state.food[1] - state.snake[0][1])
-    result.append([food_distance[0], food_distance[1], -food_distance[0], -food_distance[1]])
+    tail_distance = (state.snake[-1][0] - state.snake[0][0], state.snake[-1][1] - state.snake[0][1])
+    result.append([food_distance[0], food_distance[1], tail_distance[0], tail_distance[1]])
     return result
 
 
@@ -76,7 +77,7 @@ def train_snake(width: int, height: int):
     # Number of frames to take random action and observe output
     epsilon_random_frames = 2000
     # Number of frames for exploration
-    epsilon_greedy_frames = 5000.0
+    epsilon_greedy_frames = 1000.0
     # Maximum replay length
     # Note: The Deepmind paper suggests 1000000 however this causes memory issues
     max_memory_length = 100000
@@ -108,7 +109,6 @@ def train_snake(width: int, height: int):
             # print(state)
             # print(game.render())
             if frame_count < epsilon_random_frames or epsilon > np.random.rand(1)[0]:
-                # print("random action")
                 action = np.random.choice(num_actions)
                 while state[action][0] == 1:
                     if np.random.rand(1)[0] < epsilon ** 2:
@@ -135,7 +135,7 @@ def train_snake(width: int, height: int):
                 frames_since_score = 0
             if (done == 0):
                 done = game.game_over
-            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2))
+            reward = (game.score + (height - abs(new_state[4][0])) / (height * 2) + (width - abs(new_state[4][1])) / (width * 2)) - frames_since_score / 500
             episode_reward += reward
 
             action_history.append(action)
@@ -144,7 +144,7 @@ def train_snake(width: int, height: int):
             done_history.append(done)
             rewards_history.append(reward)
             
-            if (epsilon < 0.15):
+            if (epsilon < 0.11):
                 print(game.render())
                 print(new_state)
                 print(game.direction)

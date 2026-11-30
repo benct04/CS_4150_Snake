@@ -2,6 +2,8 @@ import random
 import tkinter as tk
 from typing import Dict, List, Optional, Tuple
 
+import numpy as np
+
 
 wall = 0
 empty = 1
@@ -55,8 +57,7 @@ class SnakeGame:
         self.direction = "right"
         self.food: Optional[Tuple[int, int]] = None
         self.score = 0
-        self.game_over = False
-        self.won = False
+        self.game_over = 0
 
         middle_row = height // 2 + 1
         head_column = width // 2 + 1
@@ -65,7 +66,7 @@ class SnakeGame:
             (middle_row, head_column - 1),
             (middle_row, head_column - 2),
         ]
-        self.board: List[List[int]] = []
+        self.board: np.ndarray = np.empty((0, 0), dtype=np.uint8)
         self._update_board()
         self._place_food()
         self._update_board()
@@ -73,7 +74,9 @@ class SnakeGame:
     @property
     def is_over(self) -> bool:
         """Return whether the game has ended in a collision or a win."""
-        return self.game_over or self.won
+        if self.game_over != 0:
+            return True
+        return False
 
     def step(self, action: str) -> None:
         """Advance the game by one cell in response to an action.
@@ -96,13 +99,13 @@ class SnakeGame:
         next_head = (head_row + row_delta, head_column + column_delta)
         eating = next_head == self.food
 
-        if self.board[next_head[0]][next_head[1]] == wall:
-            self.game_over = True
+        if self.board[next_head] == wall:
+            self.game_over = -1
             return
 
         occupied_segments = self.snake if eating else self.snake[:-1]
         if next_head in occupied_segments:
-            self.game_over = True
+            self.game_over = -1
             return
 
         self.direction = direction
@@ -123,33 +126,24 @@ class SnakeGame:
         return "\n".join("".join(cell_symbols[cell] for cell in row) for row in self.board)
 
     def _update_board(self) -> None:
-        self.board = [
-            [wall] * (self.width + 2)
-            for _ in range(self.height + 2)
-        ]
-        for row in range(1, self.height + 1):
-            for column in range(1, self.width + 1):
-                self.board[row][column] = empty
+        self.board = np.full((self.height + 2, self.width + 2), wall, dtype=np.uint8)
+        self.board[1:-1, 1:-1] = empty
 
         if self.food is not None:
-            self.board[self.food[0]][self.food[1]] = food
+            self.board[self.food] = food
         for row, column in self.snake[1:]:
-            self.board[row][column] = snake_body
+            self.board[row, column] = snake_body
         head_row, head_column = self.snake[0]
-        self.board[head_row][head_column] = snake_head
+        self.board[head_row, head_column] = snake_head
 
     def _place_food(self) -> None:
-        empty_cells = [
-            (row, column)
-            for row in range(1, self.height + 1)
-            for column in range(1, self.width + 1)
-            if self.board[row][column] == empty
-        ]
-        if not empty_cells:
-            self.won = True
+        empty_cells = np.argwhere(self.board == empty)
+        if empty_cells.size == 0:
+            self.game_over = 1
             self.food = None
             return
-        self.food = self._random.choice(empty_cells)
+        row, column = empty_cells[self._random.randrange(len(empty_cells))]
+        self.food = (int(row), int(column))
 
 
 def main() -> None:
@@ -211,9 +205,9 @@ def main() -> None:
 
         score_label.config(text="Score: " + str(game.score))
 
-        if game.game_over:
+        if game.game_over == -1:
             status_label.config(text="Game over! Final score: " + str(game.score))
-        elif game.won:
+        elif game.game_over == 1:
             status_label.config(text="You filled the board! Final score: " + str(game.score))
 
     def handle_key(event) -> None:

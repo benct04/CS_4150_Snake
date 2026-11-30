@@ -1,6 +1,7 @@
 import random
 from typing import Dict, List, Optional, Tuple
 
+import numpy as np
 
 wall = 0
 empty = 1
@@ -63,7 +64,7 @@ class SnakeGame:
             (middle_row, head_column - 1),
             (middle_row, head_column - 2),
         ]
-        self.board: List[List[int]] = []
+        self.board: np.ndarray = np.empty((0, 0), dtype=np.uint8)
         self._update_board()
         self._place_food()
         self._update_board()
@@ -98,7 +99,7 @@ class SnakeGame:
         next_head = (head_row + row_delta, head_column + column_delta)
         eating = next_head == self.food
 
-        if self.board[next_head[0]][next_head[1]] == wall:
+        if self.board[next_head] == wall:
             self.game_over = -1
             return
 
@@ -125,33 +126,24 @@ class SnakeGame:
         return "\n".join("".join(cell_symbols[cell] for cell in row) for row in self.board)
 
     def _update_board(self) -> None:
-        self.board = [
-            [wall] * (self.width + 2)
-            for _ in range(self.height + 2)
-        ]
-        for row in range(1, self.height + 1):
-            for column in range(1, self.width + 1):
-                self.board[row][column] = empty
+        self.board = np.full((self.height + 2, self.width + 2), wall, dtype=np.uint8)
+        self.board[1:-1, 1:-1] = empty
 
         if self.food is not None:
-            self.board[self.food[0]][self.food[1]] = food
+            self.board[self.food] = food
         for row, column in self.snake[1:]:
-            self.board[row][column] = snake_body
+            self.board[row, column] = snake_body
         head_row, head_column = self.snake[0]
-        self.board[head_row][head_column] = snake_head
+        self.board[head_row, head_column] = snake_head
 
     def _place_food(self) -> None:
-        empty_cells = [
-            (row, column)
-            for row in range(1, self.height + 1)
-            for column in range(1, self.width + 1)
-            if self.board[row][column] == empty
-        ]
-        if not empty_cells:
+        empty_cells = np.argwhere(self.board == empty)
+        if empty_cells.size == 0:
             self.game_over = 1
             self.food = None
             return
-        self.food = self._random.choice(empty_cells)
+        row, column = empty_cells[self._random.randrange(len(empty_cells))]
+        self.food = (int(row), int(column))
 
 
 def main() -> None:

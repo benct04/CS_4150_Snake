@@ -3,9 +3,9 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-wall = 0
-empty = 1
-food = 2
+empty = 0
+food = 1
+wall = 2
 snake_body = 3
 snake_head = 4
 

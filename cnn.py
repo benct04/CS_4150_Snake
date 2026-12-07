@@ -19,11 +19,18 @@ max_steps_per_episode = 10000
 max_episodes = 1000  # Limit training episodes, will run until solved if smaller than 1
 num_actions = 4
 
+# only edit echo_grid_size, which is the distance in each direction the snake "sees"
+echo_grid_size = 2
+echo_width = echo_grid_size * 2 + 1
+grid_item_options = 5
+wall_types = {0, 3, 4}
+apple_types = {2}
+
 
 def make_snake_model():
     return keras.Sequential(
             [
-                keras.Input(shape=(5,4)),
+                keras.Input(shape = (echo_width, echo_width, grid_item_options + 2)),
                 keras.layers.Dense(64, activation="relu"),
                 keras.layers.Dense(64, activation="relu"),
                 keras.layers.Dense(64, activation="relu"),
@@ -34,28 +41,30 @@ def make_snake_model():
             )
 
 def get_model_inputs(state: SnakeGame):
-    result = []
-    search_directions = [(1,0), (0,1), (-1,0), (0, -1)]
-    for direction in search_directions:
-        if (direction[0] * -1, direction[1] * -1) == directions[state.direction]:
-            result.append([1, 0, 0, 1])
-        else:
-            pos = state.snake[0]
-            found = False
-            distance = 0
-            while not found:
-                pos = (pos[0] + direction[0], pos[1] + direction[1])
-                distance += 1
-                currentvalue = state.board[pos[0]][pos[1]]
-                if (currentvalue == 0):
-                    result.append([distance, 1, 0, 0])
-                    found = True
-                if (currentvalue == 3):
-                    result.append([distance, 0, 1, 0])
-                    found = True
-    food_distance = (state.food[0] - state.snake[0][0], state.food[1] - state.snake[0][1])
-    tail_distance = (state.snake[-1][0] - state.snake[0][0], state.snake[-1][1] - state.snake[0][1])
-    result.append([food_distance[0], food_distance[1], tail_distance[0], tail_distance[1]])
+    result = np.empty((echo_width, echo_width, grid_item_options + 2), dtype = np.float32)
+    result.fill(0)
+    head_pos = state.snake[0]
+    for i in range(echo_width):
+        y = head_pos[0] - echo_grid_size + i
+        for j in range(echo_width):
+            x = head_pos[1] - echo_grid_size + j
+            spot = 0
+            if x >= 0 and y >= 0 and x < state.width and y < state.height:
+                spot = state.board[y, x]
+            result[i, j, spot] = 1
+    big_grid_width = state.width // (echo_width * 2)
+    big_grid_height = state.height // (echo_width * 2)
+    for i in range(echo_width):
+        y_init = head_pos[0] + ((big_grid_height * 2 + 1) * (i - (echo_width + 1)))
+        y_slice = (max(y_init - big_grid_height, 0), min(y_init + big_grid_height, state.height))
+        for j in range(echo_width):
+            x_init = head_pos[1] + ((big_grid_width * 2 + 1) * (j - (echo_width + 1)))
+            x_slice = (max(x_init - big_grid_width, 0), min(x_init + big_grid_width, state.width))
+            grid_slice = state.board[y_slice[0]:y_slice[1], x_slice[0]:x_slice[1]]
+            wall_count = np.count_nonzero(grid_slice >= 2)
+            apple_count = np.count_nonzero(grid_slice == 1)
+            result[i,j,echo_width] = wall_count
+            result[i,j,echo_width + 1] = apple_count
     return result
 
 
@@ -111,14 +120,14 @@ def train_snake(width: int, height: int):
             # print(game.render())
             if frame_count < epsilon_random_frames or epsilon > np.random.rand(1)[0]:
                 action = np.random.choice(num_actions)
-                while state[action][0] == 1:
-                    if np.random.rand(1)[0] < epsilon ** 2:
-                        break;
-                    else:
-                        if action == 3:
-                            action = 0
-                        else: 
-                            action += 1
+                # while state[action][0] == 1:
+                #     if np.random.rand(1)[0] < epsilon ** 2:
+                #         break;
+                #     else:
+                #         if action == 3:
+                #             action = 0
+                #         else: 
+                #             action += 1
                 game.step(["s","d","w","a"][action])
             else:
                 # print("intentional action")
@@ -162,15 +171,21 @@ def train_snake(width: int, height: int):
 
                 future_rewards = model_target.predict(state_next_sample, verbose=0)
 
+                print("rewards")
+                print(rewards_sample)
                 updated_q_values = rewards_sample + gamma * keras.ops.amax(future_rewards)
-                updated_q_values = updated_q_values *(1 + done_sample) + done_sample
+                # print(done_sample)
+                # print(updated_q_values)
+                updated_q_values = updated_q_values * (1 + done_sample) + done_sample
                 # print(updated_q_values)
 
                 masks = keras.ops.one_hot(action_sample, num_actions)
 
                 with tf.GradientTape() as tape:
                     q_values = model(state_sample)
-                    q_action = keras.ops.sum(keras.ops.multiply(q_values, masks), axis=1)
+                    q_action = keras.ops.sum(keras.ops.multiply(q_values, masks))
+                    # print(q_values)
+                    # print(q_action)
                     loss = loss_function(updated_q_values, q_action)
 
                 grads = tape.gradient(loss, model.trainable_variables)
@@ -222,4 +237,4 @@ def train_snake(width: int, height: int):
 
 if __name__ == "__main__":
     print(tf.config.list_physical_devices("GPU"))
-    train_snake(10, 10);
+    train_snake(50, 50);
